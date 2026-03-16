@@ -1,0 +1,424 @@
+---
+title: "Xiaoqing's Assignment 3 — Mapping"
+format: 
+  html:
+    embed-resources: true
+editor: visual
+execute:
+  warning: false
+  message: false
+---
+
+# Map 1 – Recreate a Professional Map
+
+## Original Map
+
+Source: The New York Times COVID-19 Hot Spots Map
+
+![](Figure/nyt_covid_map.png){fig-cap="COVID-19 hot spots map by The New York Times."}
+
+## Design Decomposition
+
+The New York Times’ COVID-19 map is a regional map that likely uses the Albers equal-area conic projection. This projection is the standard choice for mapping the United States because it minimizes distortion over large areas.
+
+The data is divided into eight discrete intervals (each covering 8 cases per 100,000 people), using a color gradient ranging from light yellow-orange to deep red—a deliberate design choice that intuitively links color intensity to the urgency of the outbreak. The legend is compactly designed, arranged horizontally alongside the explanatory text in the upper right corner, and includes clear unit annotations. This reflects a “web-first” design philosophy—where the map and accompanying text work in tandem rather than existing in isolation. Low-saturation state labels are superimposed on the thin, white outlines of state borders, providing just the right amount of geographical context. This approach conveys nationwide spatial distribution patterns without creating visual conflict with the data layer.
+
+## My Map
+
+```{r}
+#| message: false
+#| warning: false
+#| results: hide
+
+library(tidycensus)
+library(tigris)
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(scales)
+
+census_api_key(Sys.getenv("e17c1c6ce413dc3faca31a17a58ab3374404bb9e"))
+
+income <- get_acs(
+  geography = "tract",
+  variables = "B19013_001",
+  state = "PA",
+  county = "Philadelphia",
+  geometry = TRUE,
+  year = 2023
+) %>%
+  rename(median_income = estimate)
+```
+
+```{r}
+#| message: false
+#| warning: false
+#| results: hide
+
+philly_outline <- tigris::counties(state = "PA") %>%
+  filter(NAME == "Philadelphia")
+
+ggplot(income) +
+  geom_sf(
+    aes(fill = median_income),
+    color = "white",
+    size = 0.1
+  ) +
+  geom_sf(data = philly_outline, fill = NA, 
+          color = "white", linewidth = 0.8
+  )+ 
+  scale_fill_gradientn(
+    colours = c(
+      "#fff7ec", "#fee8c8", "#fdd49e", "#fdbb84",
+      "#fc8d59", "#ef6548", "#d7301f", "#990000"
+    ),
+    limits = c(20000, 120000),
+    na.value = "#d9d9d9",
+    labels = scales::dollar,
+    guide = guide_colorbar(
+      direction = "horizontal",
+      title.position = "top",
+      barwidth = 14,
+      barheight = 0.6,
+      ticks = FALSE,
+      title.hjust = 0
+    )
+  ) +
+  labs(
+    title = "Philadelphia's Poverty Belt: Income Gaps Across the City",
+    subtitle = "Many census tracts fall well below the city's median household income",
+    fill = "Median Income"
+  ) +
+  theme_void() +
+  theme(
+    plot.title = element_text(
+      size = 14,
+      face = "bold",
+      family = "serif",
+      hjust = 0,
+      margin = margin(b = 2)
+    ),
+    plot.subtitle = element_text(
+      size = 10,
+      family = "serif",
+      color = "#555555",
+      hjust = 0,
+      margin = margin(b = 4)
+    ),
+    legend.position = "bottom",
+    legend.justification = c(0, 0), 
+    legend.margin = margin(t = 8, l = -5),
+    legend.title = element_text(size = 8, color = "#333333"),
+    legend.text = element_text(size = 7, color = "#333333"),
+    plot.margin = margin(15, 15, 10, 15)
+  )
+
+```
+
+## Reflection
+
+Inspired by a map from *The New York Times*, I adopted the same gradient-based format, an eight-level orange-red color scheme, and thin white borders between geographic units. I adjusted the layout to fit the shape of Philadelphia, repositioned the legend, and replaced descriptive captions with narrative ones, allowing the map to stand on its own without accompanying text. I omitted census tract labels entirely, as Philadelphia’s 384 census tracts lack meaningful, concise names; adding these labels would not only fail to improve readability but would actually reduce it.
+
+------------------------------------------------------------------------
+
+# Map 2 – Africa Electricity Access
+
+Input electricity data
+
+```{r}
+library(WDI)
+library(rnaturalearth)
+library(rnaturalearthdata)
+
+electricity <- WDI(
+  indicator = "EG.ELC.ACCS.ZS",
+  country = "all",
+  start = 2022, end = 2022
+) %>% rename(elec_access = EG.ELC.ACCS.ZS)
+
+africa <- ne_countries(continent = "africa", returnclass = "sf")
+
+africa_data <- africa %>%
+  left_join(electricity, by = c("iso_a2" = "iso2c"))
+
+shared_scale <- scale_fill_gradientn(
+  colours = c("#fff7bc", "#fec44f", "#d95f0e", "#7f2704"),
+  na.value = "#cccccc",
+  limits = c(0, 100),
+  labels = function(x) paste0(x, "%"),
+  guide = guide_colorbar(
+    direction = "horizontal",
+    barwidth = 10, barheight = 0.6,
+    ticks = FALSE, title.position = "top"
+  )
+)
+
+shared_theme <- theme_void() +
+  theme(
+    plot.title = element_text(size = 11, face = "bold", family = "serif", hjust = 0.5),
+    plot.subtitle = element_text(size = 8, color = "#555555", family = "serif", 
+                                 hjust = 0.5, margin = margin(b = 4)),
+    legend.position = "bottom",
+    legend.justification = c(0.5, 0),
+    legend.title = element_text(size = 8),
+    legend.text = element_text(size = 7),
+    plot.margin = margin(10, 10, 10, 10)
+  )
+```
+
+## Default Projection
+
+```{r}
+p_wrong <- ggplot(africa_data) +
+  geom_sf(aes(fill = elec_access), color = "white", linewidth = 0.2) +
+  shared_scale +
+  coord_sf(crs = 4326,
+           xlim = c(-20, 55),      
+           ylim = c(-37, 38),
+           expand = FALSE) +
+  labs(
+    title = "WGS84 / Mercator (Default)",
+    subtitle = "Africa appears compressed\nand smaller than its true size",
+    fill = "Population with Access (%)"
+  ) +
+  shared_theme
+
+```
+
+## Correct Projection
+
+```{r}
+p_correct <- ggplot(africa_data) +
+  geom_sf(aes(fill = elec_access), color = "white", linewidth = 0.2) +
+  shared_scale +
+  coord_sf(crs = "ESRI:102022",
+           expand = FALSE) +
+  labs(
+    title = "Africa Albers Equal Area (Correct)",
+    subtitle = "True proportions restored —\nAfrica is 3× larger than the USA",
+    fill = "Population with Access (%)"
+  ) +
+  shared_theme
+
+```
+
+## Reflection
+
+```{r}
+library(patchwork)
+
+p_wrong + p_correct +
+  plot_annotation(
+    title = "How Mercator Distorts Africa?",
+    subtitle = "Mercator distorts Africa's true size — and with it, the perceived scale of its electricity gap",
+    caption = "Source: World Bank, SDG 7.1.1 Electrification Dataset (2022)",
+    theme = theme(
+      plot.title = element_text(size = 15, face = "bold", family = "serif", hjust = 0),
+      plot.subtitle = element_text(size = 9, color = "#555555", family = "serif", hjust = 0),
+      plot.caption = element_text(size = 7, color = "#888888", hjust = 1)
+    )
+  )+
+  plot_layout(widths = c(1, 1))
+```
+
+I chose Africa because a class exercise on true continental sizes revealed how dramatically Mercator misrepresents its scale, and I wanted to test whether that distortion also shapes how audiences perceive the continent's social crises.
+
+I selected electricity access as my dataset, given that Africa holds 85% of the world's population without power — a crisis whose geographic weight deserves accurate representation. The Albers Equal Area projection was chosen to preserve true surface area, and the side-by-side comparison clearly shows the difference: the Mercator version renders Africa wider and flatter, while Albers reveals its true form — taller, narrower, and more expansive from north to south. Although Africa's equatorial position limits the extremity of Mercator distortion, the comparison still demonstrates how a default projection choice can quietly reshape an audience's perception of both geographic and humanitarian scale.
+
+------------------------------------------------------------------------
+
+# Map 3 – Redesign
+
+## Original Map
+
+```{r}
+#| message: false
+#| warning: false
+#| results: hide
+
+pa_counties <- st_read("C:/Users/xiaoq/Desktop/MUSA-6310/Assignment 3/Data/Pennsylvania_County_Boundaries.shp")
+pa_hospitals <- st_read("C:/Users/xiaoq/Desktop/MUSA-6310/Assignment 3/Data/hospitals.geojson")
+
+vars <- c(total_pop = "B01003_001", med_income = "B19013_001")
+age_vars <- c(
+  "B01001_020","B01001_021","B01001_022","B01001_023","B01001_024","B01001_025",
+  "B01001_044","B01001_045","B01001_046","B01001_047","B01001_048","B01001_049"
+)
+
+pa_demo <- get_acs(geography = "tract", variables = vars,
+                   state = "PA", year = 2022, geometry = TRUE)
+
+pa_age <- get_acs(geography = "tract", variables = age_vars,
+                  state = "PA", year = 2022)
+
+pa_age65plus <- pa_age %>%
+  group_by(GEOID) %>%
+  summarise(age65plus = sum(estimate, na.rm = TRUE))
+
+pa_demo_wide <- pa_demo %>%
+  select(GEOID, variable, estimate) %>%
+  st_drop_geometry() %>%
+  tidyr::pivot_wider(names_from = variable, values_from = estimate)
+
+pa_demo_final <- pa_demo %>%
+  select(GEOID, geometry) %>%
+  distinct() %>%
+  left_join(pa_demo_wide, by = "GEOID") %>%
+  left_join(pa_age65plus, by = "GEOID")
+
+median_income_pa <- median(pa_demo_wide$med_income, na.rm = TRUE)
+income_threshold <- median_income_pa * 0.8
+
+vulnerable_tracts <- pa_demo_final %>%
+  mutate(elderly_share = age65plus / total_pop) %>%
+  filter(med_income < income_threshold, elderly_share > 0.15)
+
+vulnerable_tracts_proj <- st_transform(vulnerable_tracts, 26918)
+pa_hospitals_proj <- st_transform(pa_hospitals, 26918)
+pa_counties_proj <- st_transform(pa_counties, 26918)
+
+tract_centroids <- st_centroid(vulnerable_tracts_proj)
+dist_matrix <- st_distance(tract_centroids, pa_hospitals_proj)
+nearest_dist <- apply(dist_matrix, 1, min)
+
+vulnerable_tracts_proj <- vulnerable_tracts_proj %>%
+  mutate(
+    dist_miles = as.numeric(nearest_dist) / 1609.34,
+    underserved = dist_miles > 15
+  )
+
+tracts_with_county <- st_join(vulnerable_tracts_proj,
+                               pa_counties_proj %>% select(COUNTY_NAM),
+                               join = st_within)
+
+county_underserved <- tracts_with_county %>%
+  st_drop_geometry() %>%
+  group_by(COUNTY_NAM) %>%
+  summarise(
+    total_vulnerable = n(),
+    n_underserved = sum(underserved, na.rm = TRUE),
+    pct_underserved = n_underserved / total_vulnerable * 100
+  )
+
+pa_map <- pa_counties_proj %>%
+  left_join(county_underserved, by = "COUNTY_NAM")
+
+ggplot() +
+  geom_sf(data = pa_map,
+          aes(fill = pct_underserved),
+          color = "white", linewidth = 0.3) +
+  geom_sf(data = pa_hospitals_proj,
+          shape = 3, size = 1.2,
+          color = "#2c7bb6", alpha = 0.6) +
+  scale_fill_gradientn(
+    colours = c("#f7fbff","#c6dbef","#6baed6","#2171b5","#084594"),
+    na.value = "#eeeeee",
+    limits = c(0, 100),
+    labels = function(x) paste0(x, "%"),
+    name = "% Underserved\nVulnerable Tracts",
+    guide = guide_colorbar(
+      direction = "vertical", barwidth = 0.8,
+      barheight = 8, ticks = FALSE, title.position = "top"
+    )
+  ) +
+  coord_sf(crs = 26918) +
+  labs(
+    title = "Left Without Care: Healthcare Deserts Across Pennsylvania",
+    subtitle = "Counties where vulnerable populations live more than 15 miles from the nearest hospital",
+    caption = "Data: ACS 2022 | hospitals.geojson\nVulnerable = low income (<80% median) + elderly (>15% aged 65+)"
+  ) +
+  theme_void() +
+  theme(
+    plot.title = element_text(size = 14, face = "bold", family = "serif",
+                              hjust = 0, margin = margin(b = 4)),
+    plot.subtitle = element_text(size = 9, color = "#555555", family = "serif",
+                                 hjust = 0, margin = margin(b = 8)),
+    plot.caption = element_text(size = 7, color = "#888888", hjust = 1,
+                                margin = margin(t = 8)),
+    legend.position = "right",
+    legend.justification = "center",
+    legend.title = element_text(size = 8, color = "#333333"),
+    legend.text = element_text(size = 7, color = "#333333"),
+    plot.margin = margin(15, 15, 15, 15)
+  )
+
+```
+
+-From MUSA 5080
+
+## Redesigned Map
+
+```{r}
+library(ggnewscale)
+
+ggplot() +
+  geom_sf(data = pa_map,
+          aes(fill = pct_underserved),
+          color = "white", linewidth = 0.3) +
+  
+  geom_sf(data = pa_hospitals_proj,
+          shape = 17,                
+          size = 1.0,
+          color = "#555555",        
+          alpha = 0.5) +
+  
+  # 红橙色系
+  scale_fill_gradientn(
+    colours = c("#fff7ec","#fee8c8","#fdd49e","#fc8d59","#d7301f","#7f0000"),
+    na.value = "#e0e0e0",             # ← 浅灰NA
+    limits = c(0, 100),
+    labels = function(x) paste0(x, "%"),
+    name = "% Underserved\nVulnerable Tracts",
+    guide = guide_colorbar(
+      direction = "vertical", barwidth = 0.8,
+      barheight = 8, ticks = FALSE, title.position = "top"
+    )
+  ) +
+  
+  # 手动加NA图例
+  ggnewscale::new_scale_fill() +
+  geom_sf(data = pa_map %>% filter(is.na(pct_underserved)),
+          fill = "#e0e0e0", color = "white", linewidth = 0.3) +
+  
+  coord_sf(crs = 26918) +
+  labs(
+    title = "Too Far to Reach: Where Pennsylvania's Most Vulnerable Lack Hospital Access",
+    subtitle = "Counties where vulnerable populations live more than 15 miles from the nearest hospital",
+    caption = "Data: ACS 2022 | hospitals.geojson\n▲ Hospital locations    ■ Grey = no vulnerable tracts meeting criteria\nVulnerable = low income (<80% median) + elderly (>15% aged 65+)"
+  ) +
+  theme_void() +
+  theme(
+    plot.title = element_text(size = 14, face = "bold", family = "serif",
+                              hjust = 0, margin = margin(b = 4)),
+    plot.subtitle = element_text(size = 9, color = "#555555", family = "serif",
+                                 hjust = 0, margin = margin(b = 8)),
+    plot.caption = element_text(size = 7, color = "#888888", hjust = 0,
+                                margin = margin(t = 8)),
+    legend.position = "right",
+    legend.justification = "center",
+    legend.title = element_text(size = 8, color = "#333333"),
+    legend.text = element_text(size = 7, color = "#333333"),
+    plot.margin = margin(15, 15, 15, 15)
+  )
+
+```
+
+## Reflection
+
+I first updated the color palette from blue to an orange-red scheme, as the original blue felt too neutral and detached — red more effectively conveys the urgency and severity of a social healthcare crisis. I also replaced the cross symbols for hospitals with triangles, which are visually more distinct and make it easier to perceive spatial clustering at a glance. Finally, I refined the title and annotations to make the map's message clearer and reduce the risk of misinterpretation — the new title directly names the affected population and the nature of the problem, while the caption clarifies what grey counties represent. The intended audience for this map is Pennsylvania state government officials and PA residents, particularly those in rural communities who may be directly affected by healthcare access gaps.
+
+-Big Idea Worksheet
+
+Primary groups: Pennsylvania state government officials, county health departments, PA residents
+
+Single person: The director of this official
+
+Audience care about: Efficient use of public health resources, reducing preventable deaths
+
+Actions need to take: Prioritize healthcare infrastructure investment in rural counties
+
+Benefits: Elderly and low-income residents in rural PA gain timely access to hospitals, reducing preventable hospitalizations and mortality
+
+Risk: Deepening existing health inequities, increasing the rate of death
+
+BIG IDEA: Pennsylvania's rural counties leave their most vulnerable residents — low-income elderly populations — stranded more than 15 miles from the nearest hospital, demanding urgent investment in healthcare infrastructure before the gap becomes a crisis.
